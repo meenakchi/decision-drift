@@ -1,0 +1,194 @@
+modules:
+  # ---------- Confluence: decision authoring ----------
+  macro:
+    - key: decision-macro
+      resource: decision-macro-ui
+      render: native
+      resolver:
+        function: ui-resolver-fn
+      title: Decision
+      description: Records an enforceable decision that DecisionDrift checks against Jira and Bitbucket.
+      config: true
+
+  # ---------- Event triggers ----------
+  trigger:
+    - key: confluence-page-trigger
+      function: confluence-trigger-fn
+      events:
+        - avi:confluence:created:page
+        - avi:confluence:updated:page
+    - key: jira-issue-trigger
+      function: jira-trigger-fn
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+    - key: bitbucket-pr-trigger
+      function: bitbucket-trigger-fn
+      events:
+        - avi:bitbucket:created:pullrequest
+        - avi:bitbucket:updated:pullrequest
+
+  # ---------- Jira + Bitbucket UI ----------
+  jira:issuePanel:
+    - key: drift-issue-panel
+      resource: issue-panel-ui
+      render: native
+      resolver:
+        function: ui-resolver-fn
+      title: DecisionDrift
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+  bitbucket:repoPullRequestCard:
+    - key: drift-pr-card
+      resource: pr-card-ui
+      render: native
+      resolver:
+        function: ui-resolver-fn
+      title: DecisionDrift
+
+  # ---------- Rovo agent + actions (Assignable Agent bonus) ----------
+  rovo:agent:
+    - key: decision-sentinel
+      name: DecisionSentinel
+      description: Checks work against recorded Confluence decisions, finds the decision owner, and drafts remediation.
+      prompt: resource:sentinel-prompt;sentinel.txt
+      conversationStarters:
+        - Check this ticket against our decisions
+        - Which decisions apply to authentication?
+        - Who owns the decision that blocks this change?
+      actions:
+        - check-drift
+        - list-decisions
+        - find-decision-owner
+        - comment-on-issue
+        - create-remediation-subtask
+  action:
+    - key: check-drift
+      name: Check for decision drift
+      function: check-drift-fn
+      actionVerb: GET
+      description: Evaluates text, a plan, or a code diff against all active recorded decisions and returns violations with evidence.
+      inputs:
+        text:
+          title: Text or diff
+          type: string
+          required: true
+          description: Ticket text, implementation plan, or unified diff to evaluate.
+    - key: list-decisions
+      name: List decisions
+      function: list-decisions-fn
+      actionVerb: GET
+      description: Lists recorded decisions, optionally filtered by domain (security, data, architecture, compliance).
+      inputs:
+        domain:
+          title: Domain
+          type: string
+          required: false
+          description: Optional domain filter.
+    - key: find-decision-owner
+      name: Find decision owner
+      function: find-owner-fn
+      actionVerb: GET
+      description: Returns the author, owner and linked work for a decision id.
+      inputs:
+        decisionId:
+          title: Decision id
+          type: string
+          required: true
+          description: Decision id, for example DEC-402.
+    - key: comment-on-issue
+      name: Comment on Jira issue
+      function: comment-issue-fn
+      actionVerb: UPDATE
+      description: Posts a drift finding or exception request as a comment on a Jira issue.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key.
+        body:
+          title: Comment
+          type: string
+          required: true
+          description: Plain-text comment.
+    - key: create-remediation-subtask
+      name: Create remediation sub-task
+      function: create-subtask-fn
+      actionVerb: CREATE
+      description: Creates a sub-task under a Jira issue describing the compliant approach.
+      inputs:
+        issueKey:
+          title: Parent issue key
+          type: string
+          required: true
+          description: Parent Jira issue key.
+        summary:
+          title: Summary
+          type: string
+          required: true
+          description: Sub-task summary.
+        details:
+          title: Details
+          type: string
+          required: true
+          description: Plain-text description of the compliant pattern.
+
+  # ---------- Web triggers ----------
+  webtrigger:
+    - key: mcp-endpoint
+      function: mcp-fn
+      response:
+        type: dynamic
+    - key: seed-endpoint
+      function: seed-fn
+      response:
+        type: dynamic
+
+  function:
+    - key: ui-resolver-fn
+      handler: index.uiResolver
+    - key: confluence-trigger-fn
+      handler: index.onConfluencePage
+    - key: jira-trigger-fn
+      handler: index.onJiraIssue
+    - key: bitbucket-trigger-fn
+      handler: index.onBitbucketPullRequest
+    - key: check-drift-fn
+      handler: index.actionCheckDrift
+    - key: list-decisions-fn
+      handler: index.actionListDecisions
+    - key: find-owner-fn
+      handler: index.actionFindOwner
+    - key: comment-issue-fn
+      handler: index.actionCommentOnIssue
+    - key: create-subtask-fn
+      handler: index.actionCreateSubtask
+    - key: mcp-fn
+      handler: index.mcpHandler
+    - key: seed-fn
+      handler: index.seedHandler
+
+resources:
+  - key: decision-macro-ui
+    path: src/frontend/decision-macro.jsx
+  - key: issue-panel-ui
+    path: src/frontend/issue-panel.jsx
+  - key: pr-card-ui
+    path: src/frontend/pr-card.jsx
+  - key: sentinel-prompt
+    path: prompts
+
+permissions:
+  scopes:
+    - storage:app
+    - read:page:confluence
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:repository:bitbucket
+    - read:pullrequest:bitbucket
+
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/REPLACE_VIA_forge_register
